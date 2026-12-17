@@ -77,142 +77,57 @@ try:
     # ========================================================
 
     query = """
-    SELECT
-        CASE
-            WHEN COALESCE(
-                crm.ticketid::text,
-                c.uniqueid::text
-            ) ~ '^[0-9]{10,}$'
-            THEN ''
-            ELSE COALESCE(
-                crm.ticketid::text,
-                c.uniqueid::text
-            )
-        END AS ticketId,
+SELECT
+    CASE
+        WHEN COALESCE(
+            crm.ticketid::text,
+            c.uniqueid::text
+        ) ~ '^[0-9]{10,}$'
+        THEN ''
+        ELSE COALESCE(
+            crm.ticketid::text,
+            c.uniqueid::text
+        )
+    END AS ticketId,
 
-        %s AS ftpPath,
+    %s AS ftpPath,
 
-        r.recfilename AS fileName,
+    r.recfilename AS fileName,
+    r.accountcode AS key1,
+    'COGENT' AS vendor,
+    c.calltype AS callType,
+    c.callduration AS callDuration,
+    c.phonenumber AS ANI,
+    c.callstartdate AS CREATED,
+    u.name AS agentID,
+    c.dnis AS DNIS,
+    cam.name AS campaign,
+    d.type AS disposition_type,
+    d.name AS disposition_name
 
-        r.accountcode AS key1,
+FROM cr_recording_log r
 
-        'COGENT' AS vendor,
+INNER JOIN cr_conn_cdr c
+    ON r.accountcode = c.accountcode
+    AND c.callstartdate >= %s::timestamp
+    AND c.callstartdate < %s::timestamp
 
-        c.calltype AS callType,
+LEFT JOIN ct_dispositions d
+    ON c.dispoid = d.id
 
-        c.callduration AS callDuration,
+LEFT JOIN ct_user u
+    ON c.agentid = u.id
 
-        c.phonenumber AS ANI,
+LEFT JOIN ct_campaign cam
+    ON c.campid = cam.id
 
-        c.callstartdate AS CREATED,
+WHERE
+    r.eventdate >= %s::timestamp
+    AND r.eventdate < %s::timestamp
+    AND c.calltype IN ('IN', 'OUT')
 
-        u.name AS agentID,
-
-        t.t1 AS T1,
-
-        c.dnis AS DNIS,
-
-        cam.name AS campaign,
-
-        d.type AS disposition_type,
-
-        d.name AS disposition_name
-
-    FROM cr_recording_log r
-
-    INNER JOIN cr_conn_cdr c
-
-        ON r.accountcode = c.accountcode
-
-        AND c.callstartdate >= %s::timestamp
-
-        AND c.callstartdate < %s::timestamp
-
-
-    LEFT JOIN (
-
-        SELECT DISTINCT ON (phone1)
-
-            phone1,
-
-            ticketid
-
-        FROM bharatpespeakerslow_1688622587882
-
-        WHERE phone1 IS NOT NULL
-
-        ORDER BY phone1
-
-    ) crm
-
-        ON c.phonenumber = crm.phone1
-
-
-    LEFT JOIN ct_dispositions d
-
-        ON c.dispoid = d.id
-
-
-    LEFT JOIN ct_user u
-
-        ON c.agentid = u.id
-
-
-    LEFT JOIN ct_campaign cam
-
-        ON c.campid = cam.id
-
-
-    LEFT JOIN (
-
-        SELECT t1
-        FROM englishin_1688622587882_history
-
-        UNION ALL
-
-        SELECT t1
-        FROM kannadain_1688622587882_history
-
-        UNION ALL
-
-        SELECT t1
-        FROM malayalamin_1688622587882_history
-
-        UNION ALL
-
-        SELECT t1
-        FROM hindiin_1688622587882_history
-
-        UNION ALL
-
-        SELECT t1
-        FROM tamilin_1688622587882_history
-
-        UNION ALL
-
-        SELECT t1
-        FROM teluguin_1688622587882_history
-
-        UNION ALL
-
-        SELECT t1
-        FROM bengali_1688622587882_history
-
-    ) t
-
-        ON c.phonenumber = t.t1
-
-
-    WHERE
-
-        r.eventdate >= %s::timestamp
-
-        AND r.eventdate < %s::timestamp
-
-        AND c.calltype IN ('IN', 'OUT')
-
-    ORDER BY c.callstartdate ASC;
-    """
+ORDER BY c.callstartdate ASC;
+"""
 
     # ========================================================
     # Execute Query

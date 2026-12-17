@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 db_params = {
     "dbname": "verve",
     "user": "postgres",
-    "password": os.environ.get("DB_PASSWORD", ""),
+    "password": "Avis!123",
     "host": "10.39.39.7",
     "port": "5433"
 }

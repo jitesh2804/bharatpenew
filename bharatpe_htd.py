@@ -1,7 +1,9 @@
+
 import psycopg2
 import csv
-from datetime import datetime, timedelta
 import os
+import sys
+from datetime import datetime, timedelta
 
 # ============================================================
 # PostgreSQL Connection Details
@@ -10,10 +12,13 @@ import os
 db_params = {
     "dbname": "verve",
     "user": "postgres",
-    "password": "Avis!123",
+    "password": os.environ.get("DB_PASSWORD", ""),
     "host": "10.39.39.7",
     "port": "5433"
 }
+
+if not db_params["password"]:
+    raise RuntimeError("DB_PASSWORD environment variable is not configured.")
 
 # ============================================================
 # REPORT DATE - AUTOMATIC DAY -1
@@ -21,22 +26,17 @@ db_params = {
 
 report_date = datetime.now() - timedelta(days=1)
 
-# Next day for SQL upper boundary
 next_date = report_date + timedelta(days=1)
 
-# SQL date format
 report_date_sql = report_date.strftime("%Y-%m-%d")
 next_date_sql = next_date.strftime("%Y-%m-%d")
 
-# FTP Path
 report_date_yyyymmdd = report_date.strftime("%Y%m%d")
 
-# Current execution time
 current_time = datetime.now().strftime("%H%M%S")
 
 # ============================================================
 # CSV Filename
-# Example: bharatpe_20260818_043609.csv
 # ============================================================
 
 csv_file = f"bharatpe_hyd{report_date_yyyymmdd}_{current_time}.csv"
@@ -74,60 +74,77 @@ try:
 
     # ========================================================
     # SQL Query
+    # Removed CRM and language history table JOINs
     # ========================================================
 
     query = """
-SELECT
-    CASE
-        WHEN COALESCE(
-            crm.ticketid::text,
-            c.uniqueid::text
-        ) ~ '^[0-9]{10,}$'
-        THEN ''
-        ELSE COALESCE(
-            crm.ticketid::text,
-            c.uniqueid::text
-        )
-    END AS ticketId,
+    SELECT
 
-    %s AS ftpPath,
+        CASE
+            WHEN c.uniqueid::text ~ '^[0-9]{10,}$'
+            THEN ''
+            ELSE c.uniqueid::text
+        END AS ticketId,
 
-    r.recfilename AS fileName,
-    r.accountcode AS key1,
-    'COGENT' AS vendor,
-    c.calltype AS callType,
-    c.callduration AS callDuration,
-    c.phonenumber AS ANI,
-    c.callstartdate AS CREATED,
-    u.name AS agentID,
-    c.dnis AS DNIS,
-    cam.name AS campaign,
-    d.type AS disposition_type,
-    d.name AS disposition_name
+        %s AS ftpPath,
 
-FROM cr_recording_log r
+        r.recfilename AS fileName,
 
-INNER JOIN cr_conn_cdr c
-    ON r.accountcode = c.accountcode
-    AND c.callstartdate >= %s::timestamp
-    AND c.callstartdate < %s::timestamp
+        r.accountcode AS key1,
 
-LEFT JOIN ct_dispositions d
-    ON c.dispoid = d.id
+        'COGENT' AS vendor,
 
-LEFT JOIN ct_user u
-    ON c.agentid = u.id
+        c.calltype AS callType,
 
-LEFT JOIN ct_campaign cam
-    ON c.campid = cam.id
+        c.callduration AS callDuration,
 
-WHERE
-    r.eventdate >= %s::timestamp
-    AND r.eventdate < %s::timestamp
-    AND c.calltype IN ('IN', 'OUT')
+        c.phonenumber AS ANI,
 
-ORDER BY c.callstartdate ASC;
-"""
+        c.callstartdate AS CREATED,
+
+        u.name AS agentID,
+
+        c.dnis AS DNIS,
+
+        cam.name AS campaign,
+
+        d.type AS disposition_type,
+
+        d.name AS disposition_name
+
+    FROM cr_recording_log r
+
+    INNER JOIN cr_conn_cdr c
+
+        ON r.accountcode = c.accountcode
+
+        AND c.callstartdate >= %s::timestamp
+
+        AND c.callstartdate < %s::timestamp
+
+    LEFT JOIN ct_dispositions d
+
+        ON c.dispoid = d.id
+
+    LEFT JOIN ct_user u
+
+        ON c.agentid = u.id
+
+    LEFT JOIN ct_campaign cam
+
+        ON c.campid = cam.id
+
+    WHERE
+
+        r.eventdate >= %s::timestamp
+
+        AND r.eventdate < %s::timestamp
+
+        AND c.calltype IN ('IN', 'OUT')
+
+    ORDER BY c.callstartdate ASC;
+
+    """
 
     # ========================================================
     # Execute Query
@@ -169,6 +186,7 @@ ORDER BY c.callstartdate ASC;
 
         # ====================================================
         # CSV Header
+        # T1 column removed
         # ====================================================
 
         writer.writerow([
@@ -182,7 +200,6 @@ ORDER BY c.callstartdate ASC;
             "ANI",
             "CREATED",
             "agentID",
-            "T1",
             "fileSize",
             "DNIS",
             "campaign",
@@ -208,7 +225,6 @@ ORDER BY c.callstartdate ASC;
                 ANI,
                 CREATED,
                 agentID,
-                T1,
                 DNIS,
                 campaign,
                 disposition_type,
@@ -225,7 +241,6 @@ ORDER BY c.callstartdate ASC;
                 else ""
             )
 
-            # Remove ticketId if numeric and >= 10 digits
             if ticketId.isdigit() and len(ticketId) >= 10:
                 ticketId = ""
 
@@ -268,9 +283,7 @@ ORDER BY c.callstartdate ASC;
 
                     hours = total_seconds // 3600
 
-                    minutes = (
-                        total_seconds % 3600
-                    ) // 60
+                    minutes = (total_seconds % 3600) // 60
 
                     seconds = total_seconds % 60
 
@@ -335,7 +348,6 @@ ORDER BY c.callstartdate ASC;
                 ANI or "",
                 CREATED,
                 agentID or "",
-                T1 or "",
                 fileSize,
                 DNIS or "",
                 campaign or "",
@@ -360,7 +372,6 @@ ORDER BY c.callstartdate ASC;
 
     print("=" * 70)
 
-
 except psycopg2.Error as db_error:
 
     print("")
@@ -370,6 +381,7 @@ except psycopg2.Error as db_error:
 
     print(db_error)
 
+    sys.exit(1)
 
 except Exception as e:
 
@@ -380,6 +392,7 @@ except Exception as e:
 
     print(e)
 
+    sys.exit(1)
 
 finally:
 
